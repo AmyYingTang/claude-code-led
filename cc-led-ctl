@@ -1,0 +1,33 @@
+#!/bin/bash
+# cc-led-ctl — 发送状态指令给 cc-led 菜单栏 app
+# 用法: cc-led-ctl <state>
+#   state: idle | working | complete | notification | error
+#   缩写:  i    | w       | g/c     | a/n          | r/e
+#
+# 被 Claude Code hooks 调用，例如:
+#   bash ~/.cc-led/cc-led-ctl complete
+
+SOCKET="$HOME/.cc-led/sock"
+
+if [ ! -S "$SOCKET" ]; then
+    # cc-led 没在运行，静默退出
+    exit 0
+fi
+
+MESSAGE="${1:-idle}"
+
+# 用 socat 发送 UDP 数据报到 Unix domain socket
+# 如果没有 socat，用 Python 兜底（macOS 自带）
+if command -v socat &>/dev/null; then
+    echo -n "$MESSAGE" | socat - UNIX-SENDTO:"$SOCKET"
+elif command -v python3 &>/dev/null; then
+    python3 -c "
+import socket, sys
+s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+s.sendto(sys.argv[1].encode(), sys.argv[2])
+s.close()
+" "$MESSAGE" "$SOCKET"
+else
+    # 最后的兜底: nc（macOS 自带的 netcat 不一定支持 Unix socket，但试试）
+    echo -n "$MESSAGE" | nc -Uu "$SOCKET" 2>/dev/null
+fi
